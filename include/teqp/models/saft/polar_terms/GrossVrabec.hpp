@@ -108,6 +108,20 @@ auto get_JDQ_3ijk(const Eta& eta, const MType& mijk) {
 }
 
 /***
+ * \brief The Pade approximant \f$ \alpha_2/(1-\alpha_3/\alpha_2) \f$ used for the polar contributions
+ *
+ * This is 0/0 when \f$ \alpha_2 \f$ is zero, which happens at zero density, and also when the mole fractions
+ * of the polar components are zero, so an exception is thrown in that case rather than returning NaN
+ */
+template<typename A2Type, typename A3Type>
+auto get_alpha_Pade(const A2Type& alpha2, const A3Type& alpha3){
+    if (getbaseval(alpha2) == 0){
+        throw teqp::InvalidArgument("The Gross-Vrabec polar contribution alpha2/(1-alpha3/alpha2) is undefined (0/0) because alpha2 is zero, as it is at zero density or when the mole fractions of the polar components are zero; evaluate at a small nonzero density (or mole fraction) instead");
+    }
+    return forceeval(alpha2/(1.0-alpha3/alpha2));
+}
+
+/***
  * \brief The dipolar contribution given in Gross and Vrabec
  */
 class DipolarContributionGrossVrabec {
@@ -182,7 +196,7 @@ public:
     auto eval(const TTYPE& T, const RhoType& rho_A3, const EtaType& eta, const VecType& mole_fractions) const {
         auto alpha2 = get_alpha2DD(T, rho_A3, eta, mole_fractions);
         auto alpha3 = get_alpha3DD(T, rho_A3, eta, mole_fractions);
-        auto alpha = forceeval(alpha2/(1.0-alpha3/alpha2));
+        auto alpha = get_alpha_Pade(alpha2, alpha3);
         
         using alpha2_t = decltype(alpha2);
         using alpha3_t = decltype(alpha3);
@@ -274,7 +288,7 @@ public:
     auto eval(const TTYPE& T, const RhoType& rho_A3, const EtaType& eta, const VecType& mole_fractions) const {
         auto alpha2 = get_alpha2QQ(T, rho_A3, eta, mole_fractions);
         auto alpha3 = get_alpha3QQ(T, rho_A3, eta, mole_fractions);
-        auto alpha = forceeval(alpha2/(1.0-alpha3/alpha2));
+        auto alpha = get_alpha_Pade(alpha2, alpha3);
         
         using alpha2_t = decltype(alpha2);
         using alpha3_t = decltype(alpha3);
@@ -387,7 +401,7 @@ public:
     auto eval(const TTYPE& T, const RhoType& rho_A3, const EtaType& eta, const VecType& mole_fractions) const {
         auto alpha2 = get_alpha2DQ(T, rho_A3, eta, mole_fractions);
         auto alpha3 = get_alpha3DQ(T, rho_A3, eta, mole_fractions);
-        auto alpha = forceeval(alpha2/(1.0-alpha3/alpha2));
+        auto alpha = get_alpha_Pade(alpha2, alpha3);
         
         using alpha2_t = decltype(alpha2);
         using alpha3_t = decltype(alpha3);
@@ -444,21 +458,21 @@ public:
         if (di && di.value().has_a_polar){
             alpha2DD = di.value().get_alpha2DD(T, rho_A3, eta, mole_fractions);
             alpha3DD = di.value().get_alpha3DD(T, rho_A3, eta, mole_fractions);
-            alphaDD = forceeval(alpha2DD/(1.0-alpha3DD/alpha2DD));
+            alphaDD = get_alpha_Pade(alpha2DD, alpha3DD);
         }
         
         type alpha2QQ = 0.0, alpha3QQ = 0.0, alphaQQ = 0.0;
         if (quad && quad.value().has_a_polar){
             alpha2QQ = quad.value().get_alpha2QQ(T, rho_A3, eta, mole_fractions);
             alpha3QQ = quad.value().get_alpha3QQ(T, rho_A3, eta, mole_fractions);
-            alphaQQ = forceeval(alpha2QQ/(1.0-alpha3QQ/alpha2QQ));
+            alphaQQ = get_alpha_Pade(alpha2QQ, alpha3QQ);
         }
         
         type alpha2DQ = 0.0, alpha3DQ = 0.0, alphaDQ = 0.0;
         if (diquad){
             alpha2DQ = diquad.value().get_alpha2DQ(T, rho_A3, eta, mole_fractions);
             alpha3DQ = diquad.value().get_alpha3DQ(T, rho_A3, eta, mole_fractions);
-            alphaDQ = forceeval(alpha2DQ/(1.0-alpha3DQ/alpha2DQ));
+            alphaDQ = get_alpha_Pade(alpha2DQ, alpha3DQ);
         }
         
         auto alpha = forceeval(alphaDD + alphaQQ + alphaDQ);
