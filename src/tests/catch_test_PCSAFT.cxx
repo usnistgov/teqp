@@ -332,6 +332,59 @@ TEST_CASE("Check PCSAFT with quadrupole for CO2", "[PCSAFTQ]")
     CHECK(std::get<0>(crit) == Approx(325).margin(10));
 }
 
+TEST_CASE("Check that the Gross-Vrabec polar terms throw when alpha2 is zero", "[PCSAFTQ],[GrossVrabec]")
+{
+    // CO2 with a quadrupole and methane without, from Gross, AICHEJ, 2005 and Gross and Sadowski, IECR, 2001
+    std::vector<double> eoverk = { 169.33, 150.03 }, m = { 1.5131, 1.0 }, sigma = { 3.1869, 3.7039 };
+    auto conv_factor = 1e-69/1.380649e-23/1e-50;
+    auto QDA = 4.4; // [DA]
+    auto Qstar2 = conv_factor*QDA*QDA/(m[0]*eoverk[0]*pow(sigma[0], 5));
+    std::vector<teqp::PCSAFT::SAFTCoeffs> coeffs;
+    for (auto i = 0; i < eoverk.size(); ++i) {
+        teqp::PCSAFT::SAFTCoeffs c;
+        c.m = m[i];
+        c.sigma_Angstrom = sigma[i];
+        c.epsilon_over_k = eoverk[i];
+        c.Qstar2 = (i == 0) ? Qstar2 : 0.0;
+        c.nQ = (i == 0) ? 1 : 0;
+        coeffs.push_back(c);
+    }
+    auto model = PCSAFT::PCSAFTMixture(coeffs);
+    using tdx = teqp::TDXDerivatives<decltype(model), double, Eigen::ArrayXd>;
+    using vd = teqp::VirialDerivatives<decltype(model), double, Eigen::ArrayXd>;
+    double T = 300;
+
+    SECTION("zero density"){
+        auto z = (Eigen::ArrayXd(2) << 1.0, 0.0).finished();
+        CHECK_THROWS_AS(model.alphar(T, 0.0, z), teqp::InvalidArgument);
+        CHECK_THROWS_AS(vd::get_Bnvir<2>(model, T, z), teqp::InvalidArgument);
+        // Small nonzero density is finite and unchanged
+        double rhotest = 1e-6;
+        auto B2 = tdx::get_Ar01(model, T, rhotest, z)/rhotest;
+        CHECK(std::isfinite(B2));
+        CHECK_THAT(B2, WithinRel(-1.3041073474957159e-4, 1e-12));
+    }
+    SECTION("mole fraction of zero for the quadrupolar component"){
+        auto z = (Eigen::ArrayXd(2) << 0.0, 1.0).finished();
+        CHECK_THROWS_AS(model.alphar(T, 300.0, z), teqp::InvalidArgument);
+        auto zdilute = (Eigen::ArrayXd(2) << 1e-10, 1.0-1e-10).finished();
+        auto alphar = model.alphar(T, 300.0, zdilute);
+        CHECK(std::isfinite(alphar));
+        CHECK_THAT(alphar, WithinRel(-0.013636036692277993, 1e-12));
+    }
+    SECTION("SAFT-VR-Mie with the dipolar, quadrupolar and cross terms"){
+        auto j = nlohmann::json::parse(R"({"kind": "SAFT-VR-Mie", "model": {"coeffs": [{"name": "R1234YF", "BibTeXKey": "Paricaud", "m": 1.3656, "sigma_Angstrom": 4.5307, "epsilon_over_k": 299.424, "lambda_r": 21.7779, "lambda_a": 6.0, "mu_D": 2.2814, "nmu": 1.0, "Q_DA": 1.4151, "nQ": 1.0}], "polar_model": "GrossVrabec"}})");
+        auto modelvrm = teqp::cppinterface::make_model(j);
+        auto z = (Eigen::ArrayXd(1) << 1.0).finished();
+        CHECK_THROWS_AS(modelvrm->get_Ar00(T, 0.0, z), teqp::InvalidArgument);
+        CHECK_THROWS_AS(modelvrm->get_Bnvir(2, T, z), teqp::InvalidArgument);
+        double rhotest = 1e-6;
+        auto B2 = modelvrm->get_Ar01(T, rhotest, z)/rhotest;
+        CHECK(std::isfinite(B2));
+        CHECK_THAT(B2, WithinRel(-3.7489312067581694e-4, 1e-12));
+    }
+}
+
 TEST_CASE("Check PCSAFT with kmat options", "[PCSAFT],[kmat]")
 {
     SECTION("null; ok"){
