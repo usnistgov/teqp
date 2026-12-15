@@ -799,3 +799,36 @@ TEST_CASE("Check adding simpler EOS as pure fluid contribution in multifluid app
 //        CHECK(0==1);
     }
 }
+
+TEST_CASE("Binary pairs given by xi and zeta reduce as Lemmon and Jacobsen (2004)", "[multifluid],[xizeta]")
+{
+    std::string root = FLUIDDATAPATH;
+    auto BIP = load_a_JSON_file(root + "/dev/mixtures/mixture_binary_pairs.json");
+    int npairs = 0;
+    for (auto& el : BIP) {
+        if (!el.contains("xi")) { continue; }
+        npairs++;
+        std::string name1 = el.at("Name1"), name2 = el.at("Name2");
+        double xi = el.at("xi"), zeta = el.at("zeta");
+        auto pure1 = build_multifluid_model({ name1 }, root);
+        auto pure2 = build_multifluid_model({ name2 }, root);
+        Eigen::ArrayXd one(1); one << 1.0;
+        double Tc1 = pure1.redfunc.get_Tr(one), Tc2 = pure2.redfunc.get_Tr(one);
+        double vc1 = 1.0 / pure1.redfunc.get_rhor(one), vc2 = 1.0 / pure2.redfunc.get_rhor(one);
+        // Both orders of the components, so the pair is also read with the swap of the table entry
+        for (bool swapped : { false, true }) {
+            auto model = swapped ? build_multifluid_model({ name2, name1 }, root) : build_multifluid_model({ name1, name2 }, root);
+            for (double x1 : { 0.5, 0.2 }) {
+                double x2 = 1.0 - x1;
+                Eigen::ArrayXd z(2);
+                if (swapped) { z << x2, x1; } else { z << x1, x2; }
+                double Tr = x1 * Tc1 + x2 * Tc2 + x1 * x2 * xi;
+                double vr = x1 * vc1 + x2 * vc2 + x1 * x2 * zeta;
+                CAPTURE(name1, name2, swapped, x1);
+                CHECK_THAT(model.redfunc.get_Tr(z), WithinRel(Tr, 1e-13));
+                CHECK_THAT(model.redfunc.get_rhor(z), WithinRel(1.0 / vr, 1e-13));
+            }
+        }
+    }
+    CHECK(npairs == 6);
+}
