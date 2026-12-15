@@ -99,8 +99,10 @@ namespace teqp {
             }
             else if (el.contains("xi") && el.contains("zeta")) {
                 double xi = el["xi"], zeta = el["zeta"];
-                gammaT = 0.5 * (Tc[0] + Tc[1] + xi) / (2 * sqrt(Tc[0] * Tc[1]));
-                gammaV = 4.0 * (vc[0] + vc[1] + zeta) / (0.25 * pow(1 / pow(1 / vc[0], 1.0 / 3.0) + 1 / pow(1 / vc[1], 1.0 / 3.0), 3));
+                // Lemmon and Jacobsen (2004): T_r = x1 Tc1 + x2 Tc2 + x1 x2 xi and v_r = x1 vc1 + x2 vc2 + x1 x2 zeta,
+                // equal to the GERG form with betaT = betaV = 1 and the gammaT, gammaV below
+                gammaT = (Tc[0] + Tc[1] + xi) / (2 * sqrt(Tc[0] * Tc[1]));
+                gammaV = 4.0 * (vc[0] + vc[1] + zeta) / pow(1 / pow(1 / vc[0], 1.0 / 3.0) + 1 / pow(1 / vc[1], 1.0 / 3.0), 3);
                 betaT = 1.0;
                 betaV = 1.0;
             }
