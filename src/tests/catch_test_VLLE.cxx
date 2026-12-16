@@ -39,21 +39,21 @@ TVLEOptions isotherm_options(){
 }
 
 // Isotherms of nitrogen + ethane at T traced from pure nitrogen and from pure ethane, in this order
-auto isotherm_traces(const cppinterface::AbstractModel& model, double T){
+auto isotherm_traces(const cppinterface::AbstractModel& model, double T, const TVLEOptions& opt = isotherm_options()){
     std::vector<nlohmann::json> traces;
     for (int ipure : {0, 1}){
         auto [rhovecL, rhovecV] = pure_saturation_T(nitrogen_ethane[ipure], ipure, T);
-        traces.push_back(model.trace_VLE_isotherm_binary(T, rhovecL, rhovecV, isotherm_options()));
+        traces.push_back(model.trace_VLE_isotherm_binary(T, rhovecL, rhovecV, opt));
     }
     return traces;
 }
 
 // Isobars of nitrogen + ethane at p traced from pure ethane and from pure nitrogen, in this order
-auto isobar_traces(const cppinterface::AbstractModel& model, double p){
+auto isobar_traces(const cppinterface::AbstractModel& model, double p, std::optional<PVLEOptions> options = std::nullopt){
     std::vector<nlohmann::json> traces;
     for (int ipure : {1, 0}){
         auto [T0, rhovecL, rhovecV] = pure_saturation_p(nitrogen_ethane[ipure], ipure, p);
-        traces.push_back(model.trace_VLE_isobar_binary(p, T0, rhovecL, rhovecV));
+        traces.push_back(model.trace_VLE_isobar_binary(p, T0, rhovecL, rhovecV, options));
     }
     return traces;
 }
@@ -160,4 +160,48 @@ TEST_CASE("VLE traces stop before a state with a negative molar concentration", 
         CAPTURE(trace.size());
         CHECK(negative_vertices(trace) == 0);
     }
+}
+
+TEST_CASE("VLE traces report why they stopped", "[VLLE],[trace]")
+{
+    auto model = cppinterface::make_multifluid_model(nitrogen_ethane, FLUIDDATAPATH);
+    TVLEOptions opt = isotherm_options(); opt.revision = 2;
+    auto traces = isotherm_traces(*model, T_isotherm, opt);
+    // Both isotherms at 120.342 K end at a critical point
+    CHECK(traces[0].at("meta").at("termination_reason") == "critical");
+    CHECK(traces[1].at("meta").at("termination_reason") == "critical");
+    opt.max_steps = 3;
+    auto short_traces = isotherm_traces(*model, T_isotherm, opt);
+    CHECK(short_traces[0].at("meta").at("termination_reason") == "max_steps");
+
+    // The isobar returns its reason with revision 2, and the plain array of vertices with revision 1
+    PVLEOptions popt; popt.revision = 2; popt.max_steps = 3;
+    auto short_isobars = isobar_traces(*model, p_isobar, popt);
+    CHECK(short_isobars[0].at("meta").at("termination_reason") == "max_steps");
+    CHECK(short_isobars[0].at("data").is_array());
+    popt.revision = 1;
+    CHECK(isobar_traces(*model, p_isobar, popt)[0].is_array());
+
+    // The isobar from pure nitrogen stops at the state with negative vapor concentrations
+    PVLEOptions full; full.revision = 2;
+    auto isobars = isobar_traces(*model, p_isobar, full);
+    CHECK(isobars[1].at("meta").at("termination_reason") == "negative_concentration");
+    CHECK(negative_vertices(isobars[1].at("data")) == 0);
+}
+
+TEST_CASE("A VLE trace that runs past a pure-fluid end reports a negative concentration", "[VLLE],[trace]")
+{
+    // Nitrogen + methane at 110 K, below both critical temperatures: the isotherm from pure methane ends at pure
+    // nitrogen, where the concentration of methane changes sign
+    const std::vector<std::string> names = {"Nitrogen", "Methane"};
+    const double T = 110.0;
+    auto model = cppinterface::make_multifluid_model(names, FLUIDDATAPATH);
+    auto [rhovecL, rhovecV] = pure_saturation_T(names[1], 1, T);
+    TVLEOptions opt; opt.revision = 2;
+    auto trace = model->trace_VLE_isotherm_binary(T, rhovecL, rhovecV, opt);
+    CAPTURE(trace.at("data").size(), trace.at("data").back().dump());
+    CHECK(trace.at("meta").at("termination_reason") == "negative_concentration");
+    CHECK(negative_vertices(trace.at("data")) == 0);
+    // The last stored vertex is next to pure nitrogen
+    CHECK(trace.at("data").back().at("xL_0 / mole frac.").get<double>() > 0.99);
 }
