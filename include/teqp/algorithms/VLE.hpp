@@ -785,6 +785,19 @@ auto get_dpsat_dTsat_isopleth(const Model& model, const double& T, const Eigen::
     //return der;
 }
 
+/**
+ * \brief True if a state of a binary VLE trace ends the trace and is not stored
+ * \param rhovecL Molar concentrations of the liquid phase
+ * \param rhovecV Molar concentrations of the vapor phase
+ *
+ * A negative molar concentration is never physical. Finite concentrations that are not negative give mole fractions
+ * in [0, 1], so the mole fractions need no test of their own; a test of the mole fractions alone misses a phase
+ * whose concentrations are all negative.
+ */
+inline bool invalid_VLE_trace_state(const Eigen::Ref<const Eigen::ArrayXd>& rhovecL, const Eigen::Ref<const Eigen::ArrayXd>& rhovecV){
+    return !rhovecL.isFinite().all() || !rhovecV.isFinite().all() || (rhovecL < 0).any() || (rhovecV < 0).any();
+}
+
 /***
  * \brief Trace an isotherm with parametric tracing
  * \ note If options.revision is 2, the data will be returned in the "data" field, otherwise the data will be returned as root array
@@ -966,8 +979,8 @@ inline auto trace_VLE_isotherm_binary(const AbstractModel &model, double T, cons
             auto N = x0.size() / 2;
             auto rhovecL = Eigen::Map<const Eigen::ArrayXd>(&(x0[0]), N);
             auto rhovecV = Eigen::Map<const Eigen::ArrayXd>(&(x0[0]) + N, N);
+            if (invalid_VLE_trace_state(rhovecL, rhovecV)){ return true; }
             auto x = rhovecL / rhovecL.sum();
-            auto y = rhovecV / rhovecV.sum();
             double p = rhovecL.sum()*model.get_R(x)*T + model.get_pr(T, rhovecL);
             
             // Check if the solution has gone mechanically unstable
@@ -981,12 +994,7 @@ inline auto trace_VLE_isotherm_binary(const AbstractModel &model, double T, cons
             if (p > opt.p_termination){
                 return true;
             }
-            if ((x < 0).any() || (x > 1).any() || (y < 0).any() || (y > 1).any() || (!rhovecL.isFinite()).any() || (!rhovecV.isFinite()).any()) {
-                return true;
-            }
-            else {
-                return false;
-            }
+            return false;
         };
         if (stop_requested()) {
             break;
@@ -1017,6 +1025,8 @@ inline auto trace_VLE_isotherm_binary(const AbstractModel &model, double T, cons
                 rhovecVview = rhovecVnew;
             }
         }
+        // The polished state is checked as well before it is stored
+        if (invalid_VLE_trace_state(Eigen::Map<const Eigen::ArrayXd>(&(x0[0]), N), Eigen::Map<const Eigen::ArrayXd>(&(x0[0]) + N, N))){ break; }
 
         std::swap(previous_drhodt, last_drhodt);
         store_point(); // last_drhodt is updated;
@@ -1226,8 +1236,7 @@ auto trace_VLE_isobar_binary(const Model& model, double p, double T0, const Eige
             auto& T = x0[0];
             auto rhovecL = Eigen::Map<const Eigen::ArrayXd>(&(x0[1]), N);
             auto rhovecV = Eigen::Map<const Eigen::ArrayXd>(&(x0[1]) + N, N);
-            auto x = rhovecL / rhovecL.sum();
-            auto y = rhovecV / rhovecV.sum();
+            if (invalid_VLE_trace_state(rhovecL, rhovecV)){ return true; }
             // Check if the solution has gone mechanically unstable
             if (opt.calc_criticality) {
                 auto condsL = model.get_criticality_conditions(T, rhovecL);
@@ -1236,12 +1245,7 @@ auto trace_VLE_isobar_binary(const Model& model, double p, double T0, const Eige
                     return true;
                 }
             }
-            if ((x < 0).any() || (x > 1).any() || (y < 0).any() || (y > 1).any() || (!rhovecL.isFinite()).any() || (!rhovecV.isFinite()).any()) {
-                return true;
-            }
-            else {
-                return false;
-            }
+            return false;
         };
         if (stop_requested()) {
             break;
@@ -1275,6 +1279,8 @@ auto trace_VLE_isobar_binary(const Model& model, double p, double T0, const Eige
                 //std::cout << "[polish]: " << static_cast<int>(return_code) << ": " << rhovecLnew.sum() / rhovecL.sum() << " " << rhovecVnew.sum() / rhovecV.sum() << std::endl;
             }
         }
+        // The polished state is checked as well before it is stored
+        if (invalid_VLE_trace_state(Eigen::Map<const Eigen::ArrayXd>(&(x0[1]), N), Eigen::Map<const Eigen::ArrayXd>(&(x0[1]) + N, N))){ break; }
 
         std::swap(previous_drhodt, last_drhodt);
         store_point(); // last_drhodt is updated;

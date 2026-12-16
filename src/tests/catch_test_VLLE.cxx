@@ -131,3 +131,33 @@ TEST_CASE("Test VLLE tracing", "[VLLE]")
     auto trace = trace_VLLE_binary(*model, 118.0, rhovecV, rhovecL1, rhovecL2, flags);
 //    std::cout << trace.dump(1) << std::endl;
 }
+
+namespace {
+
+// Number of vertices of a trace in which a molar concentration is below zero
+int negative_vertices(const nlohmann::json& trace){
+    int count = 0;
+    for (auto& vertex : trace){
+        auto rhoL = vertex.at("rhoL / mol/m^3").get<std::valarray<double>>();
+        auto rhoV = vertex.at("rhoV / mol/m^3").get<std::valarray<double>>();
+        if (rhoL.min() < 0 || rhoV.min() < 0){ count++; }
+    }
+    return count;
+}
+
+}
+
+TEST_CASE("VLE traces stop before a state with a negative molar concentration", "[VLLE],[trace]")
+{
+    auto model = cppinterface::make_multifluid_model(nitrogen_ethane, FLUIDDATAPATH);
+    // The isobar at 29 bar from pure nitrogen reaches a state whose vapor concentrations are both negative; its mole
+    // fractions are in [0, 1]
+    for (auto& trace : isobar_traces(*model, p_isobar)){
+        CAPTURE(trace.size());
+        CHECK(negative_vertices(trace) == 0);
+    }
+    for (auto& trace : isotherm_traces(*model, T_isotherm)){
+        CAPTURE(trace.size());
+        CHECK(negative_vertices(trace) == 0);
+    }
+}
