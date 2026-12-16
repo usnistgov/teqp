@@ -205,3 +205,50 @@ TEST_CASE("A VLE trace that runs past a pure-fluid end reports a negative concen
     // The last stored vertex is next to pure nitrogen
     CHECK(trace.at("data").back().at("xL_0 / mole frac.").get<double>() > 0.99);
 }
+
+namespace {
+
+// The VLLE polishers with the tolerances of these tests
+auto polish_p(const cppinterface::AbstractModel& model, double p, double T, const Eigen::ArrayXd& rhovecV, const Eigen::ArrayXd& rhovecL1, const Eigen::ArrayXd& rhovecL2, int maxiter){
+    return VLLE::mix_VLLE_p(model, p, T, rhovecV, rhovecL1, rhovecL2, polish_tol, polish_tol, polish_tol, polish_tol, maxiter);
+}
+
+}
+
+TEST_CASE("The VLLE finder returns only solutions whose polish converged", "[VLLE]")
+{
+    auto model = cppinterface::make_multifluid_model(nitrogen_ethane, FLUIDDATAPATH);
+    // Two straight traces that cross once, at yN2 of the VLLE state at 29 bar, with densities 1 % away from it
+    const auto& s = nitrogen_ethane_29bar;
+    const Eigen::ArrayXd rhoV = s.rhovecV*1.01, rhoL1 = s.rhovecL1*0.99, rhoL2 = s.rhovecL2*1.01;
+    const double y = rhoV[0]/rhoV.sum(), dy = 1e-4;
+    auto vertex = [&](double yN2, double T, const Eigen::ArrayXd& rhoL){
+        Eigen::ArrayXd rhoV_ = (Eigen::ArrayXd(2) << yN2, 1-yN2).finished()*rhoV.sum();
+        return nlohmann::json{{"T / K", T}, {"pL / Pa", s.p}, {"rhoL / mol/m^3", rhoL}, {"rhoV / mol/m^3", rhoV_}};
+    };
+    std::vector<nlohmann::json> traces = {
+        nlohmann::json::array({vertex(y-dy, s.T-1, rhoL1), vertex(y+dy, s.T+1, rhoL1)}),
+        nlohmann::json::array({vertex(y-dy, s.T+1, rhoL2), vertex(y+dy, s.T-1, rhoL2)})
+    };
+    std::vector<double> x1{y-dy, y+dy}, T1{s.T-1, s.T+1}, x2{y-dy, y+dy}, T2{s.T+1, s.T-1};
+    REQUIRE(VLLE::get_cross_intersections(x1, T1, x2, T2).size() == 1);
+
+    // One polishing step does not converge, so the crossing is not a solution
+    VLLE::VLLEFinderOptions one_step; one_step.max_steps = 1;
+    auto unconverged = VLLE::find_VLLE_p_binary(*model, traces, one_step);
+    CHECK(unconverged.size() == 0);
+
+    // With the default number of steps the polish converges: one more Newton step of the polisher from the solution
+    // changes the temperature and the concentrations by less than 1e-8 of their values
+    auto solutions = VLLE::find_VLLE_p_binary(*model, traces);
+    REQUIRE(solutions.size() == 1);
+    auto phase = [&](int k){ auto v = solutions[0].at("polished")[k].get<std::vector<double>>(); return Eigen::ArrayXd(Eigen::Map<Eigen::ArrayXd>(v.data(), v.size())); };
+    const double T = solutions[0].at("polished")[3].get<double>();
+    CHECK(T == Approx(125.14).margin(0.1));
+    auto [code_step, T_step, rhoV_step, rhoL1_step, rhoL2_step] = polish_p(*model, s.p, T, phase(0), phase(1), phase(2), 1);
+    CAPTURE(T_step - T, (rhoV_step - phase(0)).eval(), (rhoL1_step - phase(1)).eval(), (rhoL2_step - phase(2)).eval());
+    CHECK(std::abs(T_step - T) < 1e-8*T);
+    CHECK(((rhoV_step - phase(0)).abs() < 1e-8*phase(0)).all());
+    CHECK(((rhoL1_step - phase(1)).abs() < 1e-8*phase(1)).all());
+    CHECK(((rhoL2_step - phase(2)).abs() < 1e-8*phase(2)).all());
+}

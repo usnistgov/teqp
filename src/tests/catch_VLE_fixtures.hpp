@@ -21,6 +21,19 @@ const std::vector<std::string> nitrogen_ethane = {"Nitrogen", "Ethane"};
 // The pressure of the isobars of nitrogen + ethane in the tests
 const double p_isobar = 29.0e5; // [Pa] # From Antolovic
 
+// The vapor and the two liquids of nitrogen + ethane in equilibrium at p_isobar, as found by find_VLLE_p_binary from the
+// isobars (rounded; the tests polish them)
+struct VLLEState { double p, T; Eigen::ArrayXd rhovecV, rhovecL1, rhovecL2; };
+const VLLEState nitrogen_ethane_29bar{
+    p_isobar, 125.1439,
+    (Eigen::ArrayXd(2) << 4920.94, 9.668).finished(),
+    (Eigen::ArrayXd(2) << 6008.43, 15630.57).finished(),
+    (Eigen::ArrayXd(2) << 18949.10, 1540.76).finished()
+};
+
+// The tolerances (absolute and relative, on the residuals and on the step) of the VLLE polishers in the tests
+const double polish_tol = 1e-10;
+
 inline auto ancillaries(const std::string& fluid){
     auto m0 = teqp::build_multifluid_model({fluid}, FLUIDDATAPATH);
     return teqp::MultiFluidVLEAncillaries(nlohmann::json::parse(m0.get_meta()).at("pures")[0].at("ANCILLARIES"));
