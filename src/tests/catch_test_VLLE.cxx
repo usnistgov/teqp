@@ -11,6 +11,7 @@ using Catch::Approx;
 using namespace teqp;
 
 #include "test_common.in"
+#include "catch_VLE_fixtures.hpp"
 
 TEST_CASE("Test intersection for trisectrix", "[VLLE]"){
     // As in the examples in https://doi.org/10.1021/acs.iecr.1c04703
@@ -26,36 +27,43 @@ TEST_CASE("Test intersection for trisectrix", "[VLLE]"){
     CHECK(crintersections.size() == 3);
 }
 
-TEST_CASE("Test VLLE for nitrogen + ethane for isotherm", "[VLLE]")
-{
-    // As in the examples in https://doi.org/10.1021/acs.iecr.1c04703
-    std::vector<std::string> names = {"Nitrogen", "Ethane"};
-    using namespace teqp::cppinterface;
-    auto model = make_multifluid_model(names, FLUIDDATAPATH);
-    std::vector<decltype(model)> pures;
-    pures.emplace_back(make_multifluid_model({names[0]}, FLUIDDATAPATH));
-    pures.emplace_back(make_multifluid_model({names[1]}, FLUIDDATAPATH));
+namespace {
 
-    double T = 120.3420;
+// The temperature of the isotherms of nitrogen + ethane in these tests
+const double T_isotherm = 120.3420; // K
+
+// The options of the isotherm traces of nitrogen + ethane in these tests
+TVLEOptions isotherm_options(){
+    TVLEOptions opt; opt.p_termination = 1e8; opt.crit_termination = 1e-4; opt.calc_criticality = true;
+    return opt;
+}
+
+// Isotherms of nitrogen + ethane at T traced from pure nitrogen and from pure ethane, in this order
+auto isotherm_traces(const cppinterface::AbstractModel& model, double T){
     std::vector<nlohmann::json> traces;
     for (int ipure : {0, 1}){
-
-        // Init at the pure fluid endpoint
-        auto m0 = build_multifluid_model({names[ipure]}, FLUIDDATAPATH);
-        auto pure0 = nlohmann::json::parse(m0.get_meta()).at("pures")[0];
-        auto jancillaries = pure0.at("ANCILLARIES");
-        auto anc = teqp::MultiFluidVLEAncillaries(jancillaries);
-
-        auto rhoLpurerhoVpure = pures[ipure]->pure_VLE_T(T, anc.rhoL(T), anc.rhoV(T), 10);
-        auto rhovecL = (Eigen::ArrayXd(2) << 0.0, 0.0).finished();
-        auto rhovecV = (Eigen::ArrayXd(2) << 0.0, 0.0).finished();
-        rhovecL[ipure] = rhoLpurerhoVpure[0];
-        rhovecV[ipure] = rhoLpurerhoVpure[1];
-        TVLEOptions opt; opt.p_termination = 1e8; opt.crit_termination=1e-4; opt.calc_criticality=true;
-        auto trace = model->trace_VLE_isotherm_binary(T, rhovecL, rhovecV, opt);
-        traces.push_back(trace);
-
+        auto [rhovecL, rhovecV] = pure_saturation_T(nitrogen_ethane[ipure], ipure, T);
+        traces.push_back(model.trace_VLE_isotherm_binary(T, rhovecL, rhovecV, isotherm_options()));
     }
+    return traces;
+}
+
+// Isobars of nitrogen + ethane at p traced from pure ethane and from pure nitrogen, in this order
+auto isobar_traces(const cppinterface::AbstractModel& model, double p){
+    std::vector<nlohmann::json> traces;
+    for (int ipure : {1, 0}){
+        auto [T0, rhovecL, rhovecV] = pure_saturation_p(nitrogen_ethane[ipure], ipure, p);
+        traces.push_back(model.trace_VLE_isobar_binary(p, T0, rhovecL, rhovecV));
+    }
+    return traces;
+}
+
+}
+
+TEST_CASE("Test VLLE for nitrogen + ethane for isotherm", "[VLLE]")
+{
+    auto model = cppinterface::make_multifluid_model(nitrogen_ethane, FLUIDDATAPATH);
+    auto traces = isotherm_traces(*model, T_isotherm);
     auto VLLEsoln = VLLE::find_VLLE_T_binary(*model, traces);
     CHECK(VLLEsoln.size() == 1);
     // Molar concentrations of the first component in each phase
@@ -71,33 +79,10 @@ TEST_CASE("Test VLLE for nitrogen + ethane for isotherm", "[VLLE]")
 
 TEST_CASE("Test VLLE for nitrogen + ethane for isotherm with single-point traces", "[VLLE]")
 {
-    // As in the examples in https://doi.org/10.1021/acs.iecr.1c04703
-    std::vector<std::string> names = {"Nitrogen", "Ethane"};
-    using namespace teqp::cppinterface;
-    auto model = make_multifluid_model(names, FLUIDDATAPATH);
-    std::vector<decltype(model)> pures;
-    pures.emplace_back(make_multifluid_model({names[0]}, FLUIDDATAPATH));
-    pures.emplace_back(make_multifluid_model({names[1]}, FLUIDDATAPATH));
-
-    double T = 120.3420;
-    std::vector<nlohmann::json> traces;
-    for (int ipure : {0, 1}){
-
-        // Init at the pure fluid endpoint
-        auto m0 = build_multifluid_model({names[ipure]}, FLUIDDATAPATH);
-        auto pure0 = nlohmann::json::parse(m0.get_meta()).at("pures")[0];
-        auto jancillaries = pure0.at("ANCILLARIES");
-        auto anc = teqp::MultiFluidVLEAncillaries(jancillaries);
-
-        auto rhoLpurerhoVpure = pures[ipure]->pure_VLE_T(T, anc.rhoL(T), anc.rhoV(T), 10);
-        auto rhovecL = (Eigen::ArrayXd(2) << 0.0, 0.0).finished();
-        auto rhovecV = (Eigen::ArrayXd(2) << 0.0, 0.0).finished();
-        rhovecL[ipure] = rhoLpurerhoVpure[0];
-        rhovecV[ipure] = rhoLpurerhoVpure[1];
-        TVLEOptions opt; opt.p_termination = 1e8; opt.crit_termination=1e-4; opt.calc_criticality=true;
-        auto trace = model->trace_VLE_isotherm_binary(T, rhovecL, rhovecV, opt);
+    auto model = cppinterface::make_multifluid_model(nitrogen_ethane, FLUIDDATAPATH);
+    auto traces = isotherm_traces(*model, T_isotherm);
+    for (auto& trace : traces){
         trace.get_ref<nlohmann::json::array_t&>().resize(1); // Keep only one point
-        traces.push_back(trace);
     }
     auto VLLEsoln = VLLE::find_VLLE_T_binary(*model, traces);
     REQUIRE(VLLEsoln.size() == 0);
@@ -105,41 +90,8 @@ TEST_CASE("Test VLLE for nitrogen + ethane for isotherm with single-point traces
 
 TEST_CASE("Test VLLE for nitrogen + ethane for isobar", "[VLLE]")
 {
-    // As in the examples in https://doi.org/10.1021/acs.iecr.1c04703
-    std::vector<std::string> names = {"Nitrogen", "Ethane"};
-    using namespace teqp::cppinterface;
-    auto model = make_multifluid_model(names, FLUIDDATAPATH);
-    std::vector<decltype(model)> pures;
-    pures.emplace_back(make_multifluid_model({names[0]}, FLUIDDATAPATH));
-    pures.emplace_back(make_multifluid_model({names[1]}, FLUIDDATAPATH));
-
-    double p = 29.0e5; // [Pa] # From Antolovic
-    std::vector<nlohmann::json> traces;
-    for (int ipure : {1, 0}){
-
-        // Init at the pure fluid endpoint for ethane
-        auto m0 = build_multifluid_model({names[ipure]}, FLUIDDATAPATH);
-        auto pure0 = nlohmann::json::parse(m0.get_meta()).at("pures")[0];
-        auto jancillaries = pure0.at("ANCILLARIES");
-        auto anc = teqp::MultiFluidVLEAncillaries(jancillaries);
-
-        double T0 = anc.pV.T_r*0.9;
-        for (auto counter = 0; counter < 5; ++counter){
-            auto r = anc.pL(T0) - p;
-            auto drdT = pures[ipure]->dpsatdT_pure(T0, anc.rhoL(T0), anc.rhoV(T0));
-            T0 -= r/drdT;
-        }
-        auto rhoLpurerhoVpure = pures[ipure]->pure_VLE_T(T0, anc.rhoL(T0), anc.rhoV(T0), 10);
-
-        auto rhovecL = (Eigen::ArrayXd(2) << 0.0, 0.0).finished();
-        auto rhovecV = (Eigen::ArrayXd(2) << 0.0, 0.0).finished();
-        rhovecL[ipure] = rhoLpurerhoVpure[0];
-        rhovecV[ipure] = rhoLpurerhoVpure[1];
-//        PVLEOptions opt; opt.p_termination = 1e8; opt.crit_termination=1e-4; opt.calc_criticality=true;
-        auto trace = model->trace_VLE_isobar_binary(p, T0, rhovecL, rhovecV);
-        traces.push_back(trace);
-
-    }
+    auto model = cppinterface::make_multifluid_model(nitrogen_ethane, FLUIDDATAPATH);
+    auto traces = isobar_traces(*model, p_isobar);
     auto VLLEsoln = VLLE::find_VLLE_p_binary(*model, traces);
     CHECK(VLLEsoln.size() == 1);
     CHECK(VLLEsoln[0].at("polished")[3].get<double>() == Approx(125.14).margin(0.1));
@@ -147,35 +99,9 @@ TEST_CASE("Test VLLE for nitrogen + ethane for isobar", "[VLLE]")
 
 TEST_CASE("Test VLLE tracing", "[VLLE]")
 {
-    // As in the examples in https://doi.org/10.1021/acs.iecr.1c04703
-    std::vector<std::string> names = {"Nitrogen", "Ethane"};
-    using namespace teqp::cppinterface;
-    std::string root = FLUIDDATAPATH;
-    auto model = make_multifluid_model(names, root);
-    std::vector<decltype(model)> pures;
-    pures.emplace_back(make_multifluid_model({names[0]}, root));
-    pures.emplace_back(make_multifluid_model({names[1]}, root));
-
+    auto model = cppinterface::make_multifluid_model(nitrogen_ethane, FLUIDDATAPATH);
     double T = 118.0;
-    std::vector<nlohmann::json> traces;
-    for (int ipure : {0, 1}){
-
-        // Init at the pure fluid endpoint
-        auto m0 = build_multifluid_model({names[ipure]}, root);
-        auto pure0 = nlohmann::json::parse(m0.get_meta()).at("pures")[0];
-        auto jancillaries = pure0.at("ANCILLARIES");
-        auto anc = teqp::MultiFluidVLEAncillaries(jancillaries);
-
-        auto rhoLpurerhoVpure = pures[ipure]->pure_VLE_T(T, anc.rhoL(T), anc.rhoV(T), 10);
-        auto rhovecL = (Eigen::ArrayXd(2) << 0.0, 0.0).finished();
-        auto rhovecV = (Eigen::ArrayXd(2) << 0.0, 0.0).finished();
-        rhovecL[ipure] = rhoLpurerhoVpure[0];
-        rhovecV[ipure] = rhoLpurerhoVpure[1];
-        TVLEOptions opt; opt.p_termination = 1e8; opt.crit_termination=1e-4; opt.calc_criticality=true;
-        auto trace = model->trace_VLE_isotherm_binary(T, rhovecL, rhovecV, opt);
-        traces.push_back(trace);
-
-    }
+    auto traces = isotherm_traces(*model, T);
     auto VLLEsoln = VLLE::find_VLLE_T_binary(*model, traces);
     CHECK(VLLEsoln.size() == 1);
     
@@ -187,7 +113,7 @@ TEST_CASE("Test VLLE tracing", "[VLLE]")
              rhovecL1 = get_array(VLLEsoln[0].at("polished")[1]),
              rhovecL2 = get_array(VLLEsoln[0].at("polished")[2]);
         double Tincrement = 0.001;
-        for (; T <= 120.3420; T += Tincrement){
+        for (; T <= T_isotherm; T += Tincrement){
             auto [drhovecV, drhovecL1, drhovecL2] = VLLE::get_drhovecdT_VLLE_binary(*model, T, rhovecV, rhovecL1, rhovecL2);
             rhovecV += drhovecV*Tincrement;
             rhovecL1 += drhovecL1*Tincrement;
