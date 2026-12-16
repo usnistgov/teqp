@@ -91,7 +91,7 @@ namespace VLLE {
             x.array() += dx;
 
             auto xtol_threshold = (axtol + relxtol * x.array().cwiseAbs()).eval();
-            if ((dx.array() < xtol_threshold).all()) {
+            if ((dx.array().cwiseAbs() < xtol_threshold).all()) {
                 return_code = VLLE_return_code::xtol_satisfied;
                 break;
             }
@@ -221,7 +221,7 @@ namespace VLLE {
             T = x(x.size()-1);
 
             auto xtol_threshold = (axtol + relxtol * x.array().cwiseAbs()).eval();
-            if ((dx.array() < xtol_threshold).all()) {
+            if ((dx.array().cwiseAbs() < xtol_threshold).all()) {
                 return_code = VLLE_return_code::xtol_satisfied;
                 break;
             }
@@ -297,6 +297,16 @@ namespace VLLE {
 
     
     
+    /// True if the return code of a VLLE polisher (mix_VLLE_T, mix_VLLE_p) means that it converged
+    inline bool polish_converged(VLLE_return_code code){
+        return code == VLLE_return_code::xtol_satisfied || code == VLLE_return_code::functol_satisfied;
+    }
+    
+    /// True if the polish of a solution of the VLLE finders converged, from its "polisher_return_code"
+    inline bool polish_converged(const nlohmann::json& solution){
+        return polish_converged(static_cast<VLLE_return_code>(solution.at("polisher_return_code").get<int>()));
+    }
+    
     inline auto find_VLLE_gen_binary(const AbstractModel& model, const std::vector<nlohmann::json>& traces, const std::string& key, const std::optional<VLLEFinderOptions> options = std::nullopt) {
         std::vector<double> x, y;
         auto opt = options.value_or(VLLEFinderOptions{});
@@ -370,8 +380,8 @@ namespace VLLE {
                     auto rhovecL1 = soln.at("polished")[1].template get<std::valarray<double>>();
                     auto rhovecL2 = soln.at("polished")[2].template get<std::valarray<double>>();
                     auto rhodiff = 100*(rhovecL1.sum() / rhovecL2.sum() - 1);
-                    if (std::abs(rhodiff) > opt.rho_trivial_threshold) {
-                        // Only keep non-trivial solutions
+                    if (polish_converged(soln) && std::abs(rhodiff) > opt.rho_trivial_threshold) {
+                        // Only keep solutions whose polish converged and that are not trivial
                         solutions.push_back(soln);
                     }
                 }
@@ -443,8 +453,8 @@ namespace VLLE {
                     auto rhovecL1 = soln.at("polished")[1].template get<std::valarray<double>>();
                     auto rhovecL2 = soln.at("polished")[2].template get<std::valarray<double>>();
                     auto rhodiff = 100*(rhovecL1.sum() / rhovecL2.sum() - 1);
-                    if (std::abs(rhodiff) > opt.rho_trivial_threshold) {
-                        // Only keep non-trivial solutions
+                    if (polish_converged(soln) && std::abs(rhodiff) > opt.rho_trivial_threshold) {
+                        // Only keep solutions whose polish converged and that are not trivial
                         solutions.push_back(soln);
                     }
                 }

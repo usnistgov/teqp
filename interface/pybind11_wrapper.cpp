@@ -377,6 +377,7 @@ void init_teqp(py::module& m) {
         .def_readwrite("verbosity", &TVLEOptions::verbosity)
         .def_readwrite("calc_criticality", &TVLEOptions::calc_criticality)
         .def_readwrite("terminate_unstable", &TVLEOptions::terminate_unstable)
+        .def_readwrite("revision", &TVLEOptions::revision)
     ;
     
     // The options class for isobar tracer, not tied to a particular model
@@ -396,6 +397,7 @@ void init_teqp(py::module& m) {
         .def_readwrite("verbosity", &PVLEOptions::verbosity)
         .def_readwrite("calc_criticality", &PVLEOptions::calc_criticality)
         .def_readwrite("terminate_unstable", &PVLEOptions::terminate_unstable)
+        .def_readwrite("revision", &PVLEOptions::revision)
     ;
     
     // The options class for the finder of VLLE solutions from VLE tracing, not tied to a particular model
