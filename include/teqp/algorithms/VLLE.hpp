@@ -91,7 +91,7 @@ namespace VLLE {
             x.array() += dx;
 
             auto xtol_threshold = (axtol + relxtol * x.array().cwiseAbs()).eval();
-            if ((dx.array() < xtol_threshold).all()) {
+            if ((dx.array().cwiseAbs() < xtol_threshold).all()) {
                 return_code = VLLE_return_code::xtol_satisfied;
                 break;
             }
@@ -221,7 +221,7 @@ namespace VLLE {
             T = x(x.size()-1);
 
             auto xtol_threshold = (axtol + relxtol * x.array().cwiseAbs()).eval();
-            if ((dx.array() < xtol_threshold).all()) {
+            if ((dx.array().cwiseAbs() < xtol_threshold).all()) {
                 return_code = VLLE_return_code::xtol_satisfied;
                 break;
             }

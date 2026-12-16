@@ -212,6 +212,9 @@ namespace {
 auto polish_p(const cppinterface::AbstractModel& model, double p, double T, const Eigen::ArrayXd& rhovecV, const Eigen::ArrayXd& rhovecL1, const Eigen::ArrayXd& rhovecL2, int maxiter){
     return VLLE::mix_VLLE_p(model, p, T, rhovecV, rhovecL1, rhovecL2, polish_tol, polish_tol, polish_tol, polish_tol, maxiter);
 }
+auto polish_T(const cppinterface::AbstractModel& model, double T, const Eigen::ArrayXd& rhovecV, const Eigen::ArrayXd& rhovecL1, const Eigen::ArrayXd& rhovecL2, int maxiter){
+    return VLLE::mix_VLLE_T(model, T, rhovecV, rhovecL1, rhovecL2, polish_tol, polish_tol, polish_tol, polish_tol, maxiter);
+}
 
 }
 
@@ -251,4 +254,31 @@ TEST_CASE("The VLLE finder returns only solutions whose polish converged", "[VLL
     CHECK(((rhoV_step - phase(0)).abs() < 1e-8*phase(0)).all());
     CHECK(((rhoL1_step - phase(1)).abs() < 1e-8*phase(1)).all());
     CHECK(((rhoL2_step - phase(2)).abs() < 1e-8*phase(2)).all());
+}
+
+TEST_CASE("A VLLE polishing step that is negative in every variable is not convergence", "[VLLE]")
+{
+    auto model = cppinterface::make_multifluid_model(nitrogen_ethane, FLUIDDATAPATH);
+    const auto& s = nitrogen_ethane_29bar;
+    auto [code, T, rhoV, rhoL1, rhoL2] = polish_p(*model, s.p, s.T, s.rhovecV, s.rhovecL1, s.rhovecL2, 20);
+    REQUIRE(VLLE::polish_converged(code));
+
+    // Starting with all densities (and T) 0.1 % above the solution, the first Newton step is negative in every
+    // variable and about 1e-3 of it, far above the step tolerance polish_tol, so one step has not converged
+    const double f = 1.001;
+    SECTION("mix_VLLE_p"){
+        auto [code_step, T_step, rhoV_step, rhoL1_step, rhoL2_step] = polish_p(*model, s.p, T*f, rhoV*f, rhoL1*f, rhoL2*f, 1);
+        CHECK((rhoV_step < rhoV*f).all());
+        CHECK((rhoL1_step < rhoL1*f).all());
+        CHECK((rhoL2_step < rhoL2*f).all());
+        CHECK(T_step < T*f);
+        CHECK(code_step == VLLE::VLLE_return_code::maxiter_met);
+    }
+    SECTION("mix_VLLE_T"){
+        auto [code_step, rhoV_step, rhoL1_step, rhoL2_step] = polish_T(*model, T, rhoV*f, rhoL1*f, rhoL2*f, 1);
+        CHECK((rhoV_step < rhoV*f).all());
+        CHECK((rhoL1_step < rhoL1*f).all());
+        CHECK((rhoL2_step < rhoL2*f).all());
+        CHECK(code_step == VLLE::VLLE_return_code::maxiter_met);
+    }
 }
