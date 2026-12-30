@@ -292,7 +292,7 @@ TEST_CASE("Check PCSAFT with dipole for acetone", "[PCSAFTD]")
 TEST_CASE("Check PCSAFT with quadrupole for CO2", "[PCSAFTQ]")
 {
     std::vector<teqp::PCSAFT::SAFTCoeffs> coeffs;
-    std::vector<double> eoverk = { 169.33 }, m = { 1.5131 }, sigma = { 3.1869 };
+    std::vector<double> eoverk = { 163.33 }, m = { 1.5131 }, sigma = { 3.1869 };
     // The conversion factor with inputs in Debye, Angstroms, and K to non-dimensional quantity
     auto conv_factor = 1e-69/1.380649e-23/1e-50;
     auto QDA = 4.4; // [DA]
@@ -329,7 +329,36 @@ TEST_CASE("Check PCSAFT with quadrupole for CO2", "[PCSAFTQ]")
     
     double rhoc = 275/0.05808; // [kg/m^3] to [mol/m^3]
     auto crit = solve_pure_critical(model, 310.0, rhoc);
-    CHECK(std::get<0>(crit) == Approx(325).margin(10));
+    CHECK(std::get<0>(crit) == Approx(305).margin(1));
+}
+
+TEST_CASE("Check PCSAFT with quadrupoles against FeOs", "[PCSAFTQ],[GrossVrabec]")
+{
+    // CO2 and CS2 with the parameters from Gross, AICHEJ, 2005. The reference values are the residual
+    // Helmholtz energy from FeOs 0.12.0, which has the same terms, but more digits in the coefficients of the J integrals
+    std::vector<double> m = { 1.5131, 1.5876 }, sigma = { 3.1869, 3.7106 }, eoverk = { 163.33, 342.08 }, QDA = { 4.4, 4.26 };
+    auto conv_factor = 1e-69/1.380649e-23/1e-50;
+    std::vector<teqp::PCSAFT::SAFTCoeffs> coeffs;
+    for (auto i = 0; i < m.size(); ++i) {
+        teqp::PCSAFT::SAFTCoeffs c;
+        c.m = m[i];
+        c.sigma_Angstrom = sigma[i];
+        c.epsilon_over_k = eoverk[i];
+        c.Qstar2 = conv_factor*QDA[i]*QDA[i]/(m[i]*eoverk[i]*pow(sigma[i], 5));
+        c.nQ = 1;
+        coeffs.push_back(c);
+    }
+    SECTION("pure CO2"){
+        auto model = PCSAFT::PCSAFTMixture(std::vector<teqp::PCSAFT::SAFTCoeffs>{coeffs[0]});
+        auto z = (Eigen::ArrayXd(1) << 1.0).finished();
+        CHECK_THAT(model.alphar(300.0, 8000.0, z), WithinRel(-0.8202009827620806, 1e-7));
+        CHECK_THAT(model.alphar(300.0, 20000.0, z), WithinRel(-1.517510295862828, 1e-7));
+    }
+    SECTION("CO2 + CS2"){
+        auto model = PCSAFT::PCSAFTMixture(coeffs);
+        auto z = (Eigen::ArrayXd(2) << 0.3, 0.7).finished();
+        CHECK_THAT(model.alphar(300.0, 12000.0, z), WithinRel(-3.3770049985512185, 1e-7));
+    }
 }
 
 TEST_CASE("Check that the Gross-Vrabec polar terms throw when alpha2 is zero", "[PCSAFTQ],[GrossVrabec]")
@@ -362,7 +391,7 @@ TEST_CASE("Check that the Gross-Vrabec polar terms throw when alpha2 is zero", "
         double rhotest = 1e-6;
         auto B2 = tdx::get_Ar01(model, T, rhotest, z)/rhotest;
         CHECK(std::isfinite(B2));
-        CHECK_THAT(B2, WithinRel(-1.3041073474957159e-4, 1e-12));
+        CHECK_THAT(B2, WithinRel(-1.3041073475126292e-4, 1e-12));
     }
     SECTION("mole fraction of zero for the quadrupolar component"){
         auto z = (Eigen::ArrayXd(2) << 0.0, 1.0).finished();
