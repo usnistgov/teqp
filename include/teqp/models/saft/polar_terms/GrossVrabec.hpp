@@ -61,7 +61,7 @@ auto get_JQQ_2ij(const Eta& eta, const MType& mij, const TType& Tstarij) {
 /// Eq. 13 from Gross and Vrabec, AICHEJ
 template <typename Eta, typename MType>
 auto get_JQQ_3ijk(const Eta& eta, const MType& mijk) {
-    static Eigen::ArrayXd c_0 = (Eigen::ArrayXd(5) << 0.5000437, 6.5318692, -16.014780, 14.425970, 0.0).finished();
+    static Eigen::ArrayXd c_0 = (Eigen::ArrayXd(5) << -0.5000437, 6.5318692, -16.014780, 14.425970, 0.0).finished();
     static Eigen::ArrayXd c_1 = (Eigen::ArrayXd(5) << 2.0002094, -6.7838658, 20.383246, -10.895984, 0.0).finished();
     static Eigen::ArrayXd c_2 = (Eigen::ArrayXd(5) << 3.1358271, 7.2475888, 3.0759478, 0.0, 0.0).finished();
     std::common_type_t<Eta, MType> summer = 0.0;
@@ -273,12 +273,12 @@ public:
                         auto sigmajk = (sigma[j]+sigma[k])/2;
                         
                         auto mijk = std::min(pow(m[i]*m[j]*m[k], 1.0/3.0), 2.0);
-                        summer += x[i]*x[j]*x[k]*epsilon_over_k[i]/T*epsilon_over_k[j]/T*epsilon_over_k[k]/T*POW5(sigma[i]*sigma[j]*sigma[k])/POW3(sigmaij*sigmaik*sigmajk)*ninjnk*Qstar2[i]*Qstar2[j]*Qstar2[k]*get_JDD_3ijk(eta, mijk);
+                        summer += x[i]*x[j]*x[k]*epsilon_over_k[i]/T*epsilon_over_k[j]/T*epsilon_over_k[k]/T*POW5(sigma[i]*sigma[j]*sigma[k])/POW3(sigmaij*sigmaik*sigmajk)*ninjnk*Qstar2[i]*Qstar2[j]*Qstar2[k]*get_JQQ_3ijk(eta, mijk);
                     }
                 }
             }
         }
-        return forceeval(-4.0*POW2(static_cast<double>(EIGEN_PI))/3.0*POW3(3.0/4.0)*POW2(rhoN_A3)*summer);
+        return forceeval(4.0*POW2(static_cast<double>(EIGEN_PI))/3.0*POW3(3.0/4.0)*POW2(rhoN_A3)*summer);
     }
     
     /***
