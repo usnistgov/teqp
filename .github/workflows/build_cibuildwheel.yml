@@ -3,7 +3,10 @@ name: cibuildwheel
 on:
   # workflow_dispatch:
   pull_request:
+  # Branches with an open PR are covered by pull_request, and tags by release;
+  # an unfiltered push trigger builds the whole wheel matrix again for the same commit
   push:
+    branches: [main]
   release:
     types:
       - published
@@ -51,19 +54,22 @@ jobs:
         run: brew install ccache
         if: runner.os == 'macOS'
 
+      # Makefiles finish teqpcpp before starting the ~6 GB pybind11_wrapper.cpp, so that
+      # file always compiles alone. The other files need up to ~2.5 GB each, which sets
+      # the job counts: 2 on macOS (7 GB arm64 runners) and 3 on Linux (16 GB).
       - name: Build wheels
         run: python -m cibuildwheel --output-dir wheelhouse
         # to supply options, put them in 'env', like:
         env:
           CIBW_ARCHS: auto64
           # CIBW_ARCHS_MACOS: "universal2"
-          CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=11.0 CMAKE_BUILD_PARALLEL_LEVEL='1' CC=clang CXX=clang++ CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache CCACHE_MAXSIZE=10G
+          CIBW_ENVIRONMENT_MACOS: MACOSX_DEPLOYMENT_TARGET=11.0 CMAKE_GENERATOR='Unix Makefiles' CMAKE_BUILD_PARALLEL_LEVEL='2' CC=clang CXX=clang++ CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache CCACHE_MAXSIZE=10G
           CIBW_TEST_COMMAND: python -c "import teqp"
           # EPEL's ccache 3.7 breaks on the pybind11 module's flags; use an upstream 4.x binary
           CIBW_BEFORE_ALL_LINUX: curl -fsSL https://github.com/ccache/ccache/releases/download/v4.11.3/ccache-4.11.3-linux-x86_64.tar.xz | tar -xJ -C /tmp && install /tmp/ccache-4.11.3-linux-x86_64/ccache /usr/local/bin/ccache && ccache --version
           CIBW_BEFORE_BUILD_LINUX: ccache -s
           CIBW_BEFORE_BUILD_MACOS: ccache -s
-          CIBW_ENVIRONMENT_LINUX: CXXFLAGS='-fconcepts' CMAKE_BUILD_PARALLEL_LEVEL='1' CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache CCACHE_MAXSIZE=10G
+          CIBW_ENVIRONMENT_LINUX: CXXFLAGS='-fconcepts' CMAKE_GENERATOR='Unix Makefiles' CMAKE_BUILD_PARALLEL_LEVEL='3' CMAKE_C_COMPILER_LAUNCHER=ccache CMAKE_CXX_COMPILER_LAUNCHER=ccache CCACHE_MAXSIZE=10G
           CIBW_ENVIRONMENT_WINDOW: CMAKE_BUILD_PARALLEL_LEVEL='1'
           CIBW_BUILD_VERBOSITY_WINDOWS: 2
           # cp314t (free-threaded) is built by default as of cibuildwheel 4.x.
