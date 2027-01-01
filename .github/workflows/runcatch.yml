@@ -1,6 +1,19 @@
 name: build and run tests
 
-on: [push, pull_request]
+on:
+  # Branches with an open PR are covered by pull_request; an unfiltered push
+  # trigger would run everything a second time for the same commit
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 500M
+  CMAKE_BUILD_PARALLEL_LEVEL: 2
 
 jobs:
   Matrix-build:
@@ -8,12 +21,19 @@ jobs:
     strategy:
       matrix:
         os: [macos-latest]
-        python-version: [3.9]  # Could add more here, but it just makes the build matrix bigger
     steps:
       - name: checkout
         uses: actions/checkout@v5
       - name: checkout submodules
         run: git submodule update --init --recursive
+      - name: install ccache
+        run: brew install ccache
+      - name: restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-catch-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-catch-${{ runner.os }}-
       - name: mkdir
         run: mkdir build && cd build
       - name: cmake config
@@ -24,11 +44,5 @@ jobs:
         run: cmake --build build --target teqpc
       - name: run all the compiled Catch tests
         run: cd build && ctest --verbose
-      - name: Set up Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python-version }}
-      - name: build wheel
-        run: |
-          pip install -U pip wheel
-          CXX=clang++ python -m pip -vvv wheel .
+      - name: ccache statistics
+        run: ccache -s

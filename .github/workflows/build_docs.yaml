@@ -1,6 +1,22 @@
 name: build docs w/ compilation
 
-on: [push, pull_request]
+on:
+  # Branches with an open PR are covered by pull_request; an unfiltered push
+  # trigger would run everything a second time for the same commit
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 500M
+  # With Makefiles, teqpcpp is finished before anything that links to it starts
+  # compiling, so the ~6 GB pybind11_wrapper.cpp compile never shares the runner
+  CMAKE_GENERATOR: Unix Makefiles
+  CMAKE_BUILD_PARALLEL_LEVEL: 2
 
 jobs:
   Matrix-build:
@@ -16,6 +32,14 @@ jobs:
         uses: actions/checkout@v5
       - name: checkout submodules
         run: git submodule update --init --recursive
+      - name: install ccache
+        run: brew install ccache
+      - name: restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-docs-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-docs-${{ runner.os }}-
       - uses: conda-incubator/setup-miniconda@v3
         with:
           # mamba-version: "*"
@@ -33,6 +57,8 @@ jobs:
           python -m pip install .
           cd doc 
           make html
+      - name: ccache statistics
+        run: ccache -s
       - name: archive docs 
         run: cd doc && python -c "import shutil; shutil.make_archive('teqpdocs', 'xztar', 'build')"
       - uses: actions/upload-artifact@v4

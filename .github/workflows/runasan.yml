@@ -4,6 +4,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+
+env:
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_COMPILERCHECK: content
+  CCACHE_MAXSIZE: 500M
+  CMAKE_BUILD_PARALLEL_LEVEL: 3
+
 jobs:
   Matrix-build:
     runs-on: ${{ matrix.os }}
@@ -16,12 +25,22 @@ jobs:
         uses: actions/checkout@v5
       - name: checkout submodules
         run: git submodule update --init --recursive
+      - name: install ccache
+        run: sudo apt-get update && sudo apt-get install -y ccache
+      - name: restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-asan-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-asan-${{ runner.os }}-
       - name: mkdir
         run: mkdir build && cd build
       - name: cmake config
         run: cd build && CXX=clang++ cmake .. -DCMAKE_BUILD_TYPE=Asan -DTEQP_ASAN=ON -DTEQP_SNIPPETS=ON -DTEQP_TEQPC=OFF
       - name: build all Catch tests
         run: cmake --build build --target catch_tests --config Asan
+      - name: ccache statistics
+        run: ccache -s
       - name: run all the compiled Catch tests with address sanitizer
         run: cd build && ASAN_OPTIONS=detect_stack_use_after_return=1:verbosity=1 ASAN_SYMBOLIZER_PATH=`brew --prefix`/opt/llvm/bin/llvm-symbolizer ./catch_tests --benchmark-samples 1
         # ASAN CLI docs here: https://github.com/google/sanitizers/wiki/AddressSanitizerFlags
